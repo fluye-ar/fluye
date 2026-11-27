@@ -502,6 +502,21 @@ const email = await dir.accountEmail('Juan');
 
 // Crear cuenta
 const user = await dir.accountsNew(1);  // 1=User, 2=Group
+
+// Borrar cuenta (user o group)
+await acc.delete();        // falla si la cuenta es owner de documentos
+await acc.delete(true);    // expropia: reasigna sus docs a ADMIN y la borra
+```
+
+**Grupos y permisos** (`account.type == 2` -> Group):
+```javascript
+const grupo = await dir.accounts('CRM Desarq - Supervisores Team DESARROLLO');
+// Miembros del grupo
+await grupo.childAccountsAdd([acc1.id, acc2.id]);
+await grupo.childAccountsRemove(acc1.id);
+// Grupos padre (si el usuario/grupo pertenece a otros grupos)
+await u.parentAccountsAdd(groupId);
+await u.parentAccountsRemove(groupId);
 ```
 
 ## Node (ejecucion server-side)
