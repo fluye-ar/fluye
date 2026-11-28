@@ -7735,6 +7735,14 @@ export class View {
     }
 
     async save() {
+        // v9 prioriza DefinitionXml / StyleScriptDefinitionXml sobre el JSON. Los setters
+        // los borran cuando se asigna el JSON entero, pero si el caller muta el objeto directo
+        // (nv.definition.Orders.Items = [...]) el XML queda y el server lo usa, descartando los
+        // cambios. Caso real FER CARTHAGE 2026-11-25 (fluye-lib/thread 128fa7f4) + ticket 261024
+        // (vista "Leads recibidos" sin columnas en TEST). Fix: borrar los XML siempre antes del POST.
+        delete this.#json.DefinitionXml;
+        delete this.#json.StyleScriptDefinitionXml;
+
         var url = 'folders/' + this.parentId + '/views';
         var res = await this.session.restClient.fetch(url, 'POST', this.#json, 'view');
         var id = res.VieId;
