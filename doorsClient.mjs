@@ -7736,6 +7736,13 @@ export class View {
 
     async save() {
         var url = 'folders/' + this.parentId + '/views';
+        // El server le da prioridad al XML sobre el JSON (FillFromWrapper en Views/View.cs) y el
+        // GET devuelve siempre los dos. Como desde aca se edita el JSON y no hay forma de tocar el
+        // XML, reenviar el que vino solo puede pisar lo que se acaba de escribir: se seteaba
+        // Definition.RawFormula, el save no daba error y la vista quedaba igual que antes.
+        // Se borra solo si hay JSON que lo reemplace -- una vista traida del listado puede venir
+        // sin Definition, y ahi el XML es lo unico que la define.
+        if (this.#json.Definition) delete this.#json.DefinitionXml;
         var res = await this.session.restClient.fetch(url, 'POST', this.#json, 'view');
         var id = res.VieId;
         // Actualiza el json
