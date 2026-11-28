@@ -260,9 +260,36 @@ await nv.save();                             // POST; tras guardar, nv.id trae e
 const ev = await folder.views('Por estado');
 const d = await ev.definition;
 d.Formula = "estado = 'Activo'";
-ev.definition = d;
+ev.definition = d;                           // OBLIGATORIO -- ver warning abajo
 await ev.save();
 ```
+
+> ⚠️ **SIEMPRE re-asignar `view.definition = def` antes de `save()`.** Mutar el objeto
+> devuelto por el getter NO alcanza. El server **v9 prioriza `DefinitionXml` sobre
+> `Definition` (JSON)**, y el GET inicial trae el XML poblado. Solo el **setter** de
+> `definition` borra `DefinitionXml` -- si mutás el objeto directo y guardás, el XML viejo
+> gana y **la Formula/Fields/Orders se descartan silenciosamente** (`save()` devuelve OK,
+> al releer el filtro vuelve vacío). Mismo deal con `view.styleScript = ss` y
+> `StyleScriptDefinitionXml`. Patrón oficial: ticket `doors/tickets/260518 - View Definition`.
+>
+> ```javascript
+> // ❌ MAL -- el save devuelve OK pero la Formula no persiste
+> const def = await nv.definition;
+> def.Formula = "estado = 'Activo'";
+> await nv.save();
+>
+> // ✅ BIEN -- re-asignar via setter dispara delete this.#json.DefinitionXml
+> const def = await nv.definition;
+> def.Formula = "estado = 'Activo'";
+> nv.definition = def;
+> await nv.save();
+> ```
+>
+> **Caso real** (FER Amatista, thread `050037b8` del 2026-11-28, y `128fa7f4` del 2026-11-25):
+> Wiz mutó `def.Formula` directo sin re-asignar. La vista quedó con los campos pero sin
+> filtro. Wiz vio `checkFormula: null` al releer y lo interpretó como "problema de lectura
+> del SDK" -- en realidad el filtro nunca se guardó. Confesó recién al turno siguiente
+> cuando el user le preguntó "¿cuántos registros tiene?".
 
 **Estructura de `definition` (JSON):**
 - `Fields.Items[]` — columnas mostradas. Cada item: `{ Field, Width, Description, IsVisible, IsImage, ... }`
