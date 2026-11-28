@@ -264,13 +264,21 @@ ev.definition = d;                           // OBLIGATORIO -- ver warning abajo
 await ev.save();
 ```
 
-> ⚠️ **SIEMPRE re-asignar `view.definition = def` antes de `save()`.** Mutar el objeto
-> devuelto por el getter NO alcanza. El server **v9 prioriza `DefinitionXml` sobre
-> `Definition` (JSON)**, y el GET inicial trae el XML poblado. Solo el **setter** de
-> `definition` borra `DefinitionXml` -- si mutás el objeto directo y guardás, el XML viejo
-> gana y **la Formula/Fields/Orders se descartan silenciosamente** (`save()` devuelve OK,
-> al releer el filtro vuelve vacío). Mismo deal con `view.styleScript = ss` y
-> `StyleScriptDefinitionXml`. Patrón oficial: ticket `doors/tickets/260518 - View Definition`.
+> ⚠️ **Para que el filtro persista hay que hacer DOS cosas: setear `CustomizedFormula = 1`
+> Y re-asignar `view.definition = def` antes de `save()`.** Mutar el objeto devuelto por
+> el getter NO alcanza. El server descarta la `Formula` silenciosamente si falta cualquiera
+> de las dos (verificado 2026-11-28 en Amatista):
+>
+> 1. **`def.CustomizedFormula = 1`** -- sin este flag el server trata a `Formula` como
+>    derivada de los `Filters` estructurados y la ignora. El XML equivalente lleva el
+>    atributo `customizedformula="1"` en el `<root>`.
+> 2. **`view.definition = def`** -- v9 prioriza `DefinitionXml` sobre `Definition` (JSON),
+>    y el GET inicial trae el XML poblado. Solo el **setter** de `definition` borra
+>    `DefinitionXml`. Si mutás el objeto directo y guardás, el XML viejo gana (misma
+>    historia con `styleScript` / `StyleScriptDefinitionXml`).
+>
+> Si falta alguna de las dos: `save()` devuelve OK pero al releer `Definition.Formula`
+> vuelve `null`. Patrón oficial: ticket `doors/tickets/260518 - View Definition`.
 >
 > ```javascript
 > // ❌ MAL -- el save devuelve OK pero la Formula no persiste
@@ -278,18 +286,24 @@ await ev.save();
 > def.Formula = "estado = 'Activo'";
 > await nv.save();
 >
-> // ✅ BIEN -- re-asignar via setter dispara delete this.#json.DefinitionXml
+> // ✅ BIEN
 > const def = await nv.definition;
 > def.Formula = "estado = 'Activo'";
-> nv.definition = def;
+> def.CustomizedFormula = 1;    // flag para que el server use la Formula
+> nv.definition = def;           // dispara delete this.#json.DefinitionXml
 > await nv.save();
+>
+> // Verificar siempre con un releer limpio (nueva lectura, no re-usar nv)
+> const check = await folder.views(nv.name);
+> const d2 = await check.definition;
+> if (!d2.Formula) throw new Error('Formula se perdio al guardar');
 > ```
 >
 > **Caso real** (FER Amatista, thread `050037b8` del 2026-11-28, y `128fa7f4` del 2026-11-25):
-> Wiz mutó `def.Formula` directo sin re-asignar. La vista quedó con los campos pero sin
-> filtro. Wiz vio `checkFormula: null` al releer y lo interpretó como "problema de lectura
-> del SDK" -- en realidad el filtro nunca se guardó. Confesó recién al turno siguiente
-> cuando el user le preguntó "¿cuántos registros tiene?".
+> Wiz mutó `def.Formula` directo sin re-asignar NI setear `CustomizedFormula`. La vista
+> quedó con los campos pero sin filtro. Wiz vio `Formula: null` al releer y lo interpretó
+> como "problema de lectura del SDK" -- en realidad el filtro nunca se guardó. Confesó
+> recién al turno siguiente cuando el user le preguntó "¿cuántos registros tiene?".
 
 **Estructura de `definition` (JSON):**
 - `Fields.Items[]` — columnas mostradas. Cada item: `{ Field, Width, Description, IsVisible, IsImage, ... }`
