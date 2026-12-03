@@ -478,6 +478,35 @@ db.sqlEnc(42.5, 3);         // → '42.5'       (type 3=number)
 db.sqlEnc(null, 1);         // → 'NULL'
 ```
 
+> ⚠️ **Filtros por fecha -- funciona igual en SQL Server (door8) y PostgreSQL (door9):**
+>
+> ```javascript
+> // ✅ Dia puntual
+> formula: "CAST(CREATED AS date) = '2026-12-02'"
+>
+> // ✅ Rango de dias (sin horas)
+> formula: "CREATED >= '2026-12-02' AND CREATED < '2026-12-03'"
+> ```
+>
+> ```javascript
+> // ❌ CONVERT(date, X) -- SQL Server only, rompe en PG
+> formula: "CONVERT(date, CREATED) = '2026-12-02'"
+>
+> // ❌ Metiendo offset UTC a mano (T03:00:00 para ART)
+> formula: "CREATED >= '2026-12-02T03:00:00' AND CREATED < '2026-12-03T03:00:00'"
+> ```
+>
+> Verificado 2026-12-03 cross-motor sobre el mismo folder. La opcion del offset UTC a mano
+> perdio docs del borde del dia en MSSQL (-2 sobre 88 reales). PG tiene tz nativo y no
+> tropieza, pero MSSQL guarda los timestamps en UTC y el parser normaliza por su cuenta --
+> mezclar la zona manual te confunde los bordes. `CAST(... AS date)` es ANSI y lo resuelven
+> los dos motores igual.
+>
+> **Caso real** (FER Amatista 2026-12-03 thread `050037b8` turnos 347-350): el rango UTC
+> `>= '2026-12-02T03:00:00' AND < '2026-12-03T03:00:00'` contra un folder con relations
+> devolvio 126; `CONVERT(date, CREATED) = '2026-12-02'` devolvio 63. Hubo tres turnos de
+> ida y vuelta para corregir.
+
 ### Ejemplos con SYS_DOC_LOG
 
 ```javascript
