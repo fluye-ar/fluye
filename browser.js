@@ -483,6 +483,189 @@ window.fluye = {
                 return false;   // nunca romper la carga de la pagina por esto
             }
         },
+
+        /**
+        Buffer local de la consola, para el reporte que manda el usuario.
+
+        A diferencia del envio en vivo de arriba -- que hay que prender ANTES de que el
+        problema pase y solo sirve si el usuario lo puede reproducir --, esto graba siempre
+        en el browser y no manda nada. Cuando algo falla, lo que ya ocurrio esta guardado.
+
+        Vive en localStorage y no solo en memoria porque el usuario suele recargar antes de
+        avisar: con el buffer en memoria se pierde justo lo que ibamos a leer. Se escribe
+        espaciado (no en cada linea) porque localStorage es sincronico y escribir en cada
+        console.* bloquea el hilo -- es lo que hace app7 y es caro.
+
+        Las lineas se guardan de la mas nueva a la mas vieja: asi recortar es quedarse con
+        el principio del string, y lo que se tira es siempre lo mas viejo.
+        */
+        buffer: {
+            // Una key por contexto, no una sola. browser.js se carga tambien en form.htm y
+            // form.asp, que corren adentro de un iframe, y localStorage es del ORIGEN: con una
+            // key compartida el shell y el form se pisan al volcar (los dos leen, anteponen lo
+            // suyo y escriben; el ultimo gana y el otro pierde sus lineas). Ademas sirve para
+            // saber donde paso cada cosa: "se rompio al abrir el documento" es el form, no el
+            // shell. leer() junta todas las keys y las ordena por hora.
+            prefijo: 'fluye.consoleLog',
+            get key() {
+                let b = fluye.console.buffer;
+                if (!b._key) {
+                    let top = false;
+                    try { top = window.self === window.top; } catch (e) { }   // cross-origin: tratar como iframe
+                    b._key = b.prefijo + (top ? '' : '.' + (b._nombreDelContexto() || 'frame'));
+                }
+                return b._key;
+            },
+            maxTotal: 128 * 1024,   // tope del buffer entero, como app7
+            maxLinea: 2 * 1024,     // una linea sola no se puede comer el buffer
+            demora: 2000,           // ms entre volcados a localStorage
+
+            _mem: [],               // lineas todavia no volcadas, mas nueva primero
+            _ultima: null,          // para deduplicar repetidas consecutivas
+            _timer: null,
+            _roto: false,           // localStorage no disponible: se sigue solo en memoria
+
+            /** Agrega una linea. La llama el override de console; no hace falta usarla a mano. */
+            push: function (method, args) {
+                try {
+                    let b = fluye.console.buffer;
+                    let texto = args.map(b._aTexto).join(' ');
+                    if (texto.length > b.maxLinea) texto = texto.slice(0, b.maxLinea) + '...[cortado]';
+
+                    // Repetida consecutiva: sube el contador en vez de agregar otra. Un
+                    // console.log adentro de un for llenaba el buffer con la misma linea.
+                    if (b._ultima && b._ultima.method === method && b._ultima.texto === texto) {
+                        b._ultima.veces++;
+                        b._programarVolcado();
+                        return;
+                    }
+                    b._ultima = { method: method, texto: texto, veces: 1, hora: new Date() };
+                    b._mem.unshift(b._ultima);
+                    b._programarVolcado();
+                } catch (e) { }     // el buffer nunca puede romper un console.log
+            },
+
+            /**
+            Todo lo grabado, mas nuevo primero, listo para mandar o mostrar. Junta lo de
+            todos los contextos (shell + los iframes de los forms) en una sola tira ordenada
+            por hora, que es como se lee un incidente: sin saber de antemano donde paso.
+            */
+            leer: function () {
+                let b = fluye.console.buffer;
+                let partes = [];
+                let mio = b._mem.map(b._aLinea);
+                if (mio.length) partes.push({ de: b._deQuien(b.key), lineas: mio });
+                for (let k of b._keys()) {
+                    let txt = '';
+                    try { txt = localStorage.getItem(k) || ''; } catch (e) { }
+                    if (txt) partes.push({ de: b._deQuien(k), lineas: txt.split('\n') });
+                }
+                if (partes.length === 1) return partes[0].lineas.join('\n');
+
+                // Varias fuentes: se marca cada linea con su contexto y se ordena por hora.
+                // Las lineas arrancan con HH:MM:SS.mmm, asi que alcanza con comparar el texto.
+                let todas = [];
+                for (let p of partes) for (let l of p.lineas) if (l) todas.push((p.de ? '[' + p.de + '] ' : '') + l);
+                return todas.sort(function (x, y) {
+                    let a = x.slice(x.indexOf(']') + 1).trim(), c = y.slice(y.indexOf(']') + 1).trim();
+                    return a < c ? 1 : (a > c ? -1 : 0);     // descendente: mas nuevo primero
+                }).join('\n');
+            },
+
+            /** Vacia el buffer: memoria y lo guardado por todos los contextos. */
+            limpiar: function () {
+                let b = fluye.console.buffer;
+                b._mem = []; b._ultima = null;
+                try { for (let k of b._keys()) localStorage.removeItem(k); } catch (e) { }
+            },
+
+            /** Las keys de todos los contextos que hayan grabado algo en este origen. */
+            _keys: function () {
+                let b = fluye.console.buffer, r = [];
+                try {
+                    for (let i = 0; i < localStorage.length; i++) {
+                        let k = localStorage.key(i);
+                        if (k && k.indexOf(b.prefijo) === 0) r.push(k);
+                    }
+                } catch (e) { }
+                return r;
+            },
+
+            _deQuien: function (k) {
+                let b = fluye.console.buffer;
+                return k === b.prefijo ? '' : k.slice(b.prefijo.length + 1);
+            },
+
+            // De donde sale el nombre del iframe: el name del window, el id del propio script
+            // o, si no hay nada, el archivo de la URL. Solo para distinguirlos en el reporte.
+            _nombreDelContexto: function () {
+                try {
+                    if (window.name) return String(window.name).slice(0, 40);
+                    let s = document.currentScript;
+                    if (s && s.id) return s.id.slice(0, 40);
+                    let p = (location.pathname || '').split('/').pop();
+                    return (p || 'frame').slice(0, 40);
+                } catch (e) { return 'frame'; }
+            },
+
+            /** Baja lo que haya en memoria a localStorage. Se llama sola; sirve para forzarlo. */
+            volcar: function () {
+                let b = fluye.console.buffer;
+                clearTimeout(b._timer); b._timer = null;
+                if (!b._mem.length || b._roto) return;
+                let nuevas = b._mem.map(b._aLinea).join('\n');
+                b._mem = []; b._ultima = null;      // la proxima linea ya no dedupea contra lo volcado
+                try {
+                    let todo = nuevas + '\n' + (localStorage.getItem(b.key) || '');
+                    if (todo.length > b.maxTotal) todo = todo.slice(0, b.maxTotal);
+                    localStorage.setItem(b.key, todo);
+                } catch (e) {
+                    // Sin lugar (quota) o localStorage bloqueado: se intenta con la mitad y,
+                    // si tampoco entra, se deja de persistir en vez de tirar errores por pagina.
+                    try {
+                        localStorage.setItem(b.key, nuevas.slice(0, Math.floor(b.maxTotal / 2)));
+                    } catch (e2) { b._roto = true; }
+                }
+            },
+
+            _programarVolcado: function () {
+                let b = fluye.console.buffer;
+                if (b._timer) return;
+                b._timer = setTimeout(b.volcar, b.demora);
+            },
+
+            _aLinea: function (l) {
+                let hh = l.hora.toTimeString().slice(0, 8) + '.' + String(l.hora.getMilliseconds()).padStart(3, '0');
+                return hh + ' ' + l.method.toUpperCase() + ' ' + l.texto + (l.veces > 1 ? ' (x' + l.veces + ')' : '');
+            },
+
+            // Los objetos se guardan legibles, sin reventar con referencias circulares ni
+            // perder el stack de un Error, que es lo unico que importa cuando algo falla.
+            _aTexto: function (v) {
+                try {
+                    if (v === null) return 'null';
+                    if (v === undefined) return 'undefined';
+                    let t = typeof v;
+                    if (t === 'string') return v;
+                    if (t === 'number' || t === 'boolean' || t === 'function') return String(v);
+                    // Por toString y no por instanceof: un Error que viene de otro realm (un
+                    // iframe -- los forms legacy de Doors viven en uno -- o un worker) no es
+                    // instancia del Error de esta ventana, y se perdia el stack, que es lo
+                    // unico que importa cuando algo se rompe.
+                    if (Object.prototype.toString.call(v) === '[object Error]' || (v.stack && v.message !== undefined)) {
+                        return (v.stack || (v.name + ': ' + v.message));
+                    }
+                    let vistos = new WeakSet();
+                    return JSON.stringify(v, function (k, val) {
+                        if (typeof val === 'object' && val !== null) {
+                            if (vistos.has(val)) return '[circular]';
+                            vistos.add(val);
+                        }
+                        return val;
+                    });
+                } catch (e) { return '[no serializable]'; }
+            },
+        },
     },
 
 
@@ -889,11 +1072,44 @@ window.fluye = {
         console[method] = function (...args) {
             native.apply(console, args);
             // window.fluye y no fluye: un ReferenceError aca rompe cualquier console.log de la app
-            let sc = window.fluye && window.fluye.console && window.fluye.console._send;
-            if (!sc) return;                   // apagada: no hay nada mas que hacer
+            let fc = window.fluye && window.fluye.console;
+            if (!fc) return;
+            fc.buffer.push(method, args);      // el buffer graba siempre, no hay que prenderlo
+            if (!fc._send) return;             // el envio en vivo, en cambio, va solo si esta on
             try {
-                sc[method](...args, { consoleTag1: window.fluye.console.tag });
+                fc._send[method](...args, { consoleTag1: fc.tag });
             } catch (e) { }                    // el dato ya se vio en la consola nativa
         };
+    });
+
+    // Lo que console.* no ve y es lo que mas sirve cuando algo se rompe: excepciones que
+    // nadie atrapo y promesas rechazadas sin catch. Van al buffer como si fueran un error.
+    let alBuffer = function (method, args) {
+        let fc = window.fluye && window.fluye.console;
+        if (fc) fc.buffer.push(method, args);
+    };
+    window.addEventListener('error', function (ev) {
+        // Un error de carga de recurso (img/script/css) no tiene ev.error y no burbujea:
+        // llega aca por la fase de captura de mas abajo.
+        if (ev.error) alBuffer('error', [ev.error]);
+        else if (ev.message) alBuffer('error', [ev.message + ' (' + (ev.filename || '?') + ':' + (ev.lineno || 0) + ')']);
+    });
+    window.addEventListener('error', function (ev) {
+        let t = ev.target;
+        if (t && t !== window && (t.src || t.href)) alBuffer('error', ['no cargo ' + (t.tagName || '?') + ': ' + (t.src || t.href)]);
+    }, true);
+    window.addEventListener('unhandledrejection', function (ev) {
+        alBuffer('error', ['promesa rechazada sin catch:', ev.reason]);
+    });
+
+    // El volcado espaciado deja hasta 2 s sin guardar. Estos dos son los eventos que si
+    // disparan cuando el usuario cierra o cambia de pestania (unload ya no es confiable).
+    window.addEventListener('pagehide', function () {
+        if (window.fluye && window.fluye.console) window.fluye.console.buffer.volcar();
+    });
+    document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'hidden' && window.fluye && window.fluye.console) {
+            window.fluye.console.buffer.volcar();
+        }
     });
 })();
