@@ -5816,11 +5816,22 @@ export class User extends Account {
         this.toJSON().FullName = value;
     }
 
+    get doorsLogon() {
+        return this.toJSON().DoorsLogon ?? this.toJSON().GestarLogon;
+    }
+    set doorsLogon(value) {
+        // v9 usa DoorsLogon, v8.5 GestarLogon. Escribo las dos: cada server toma
+        // la suya e ignora la desconocida (deserializacion ignora miembros ajenos).
+        this.toJSON().DoorsLogon = value;
+        this.toJSON().GestarLogon = value;
+    }
+
+    // Alias historico: el server renombro GestarLogon -> DoorsLogon en v9.
     get gestarLogon() {
-        return this.toJSON().GestarLogon;
+        return this.doorsLogon;
     }
     set gestarLogon(value) {
-        this.toJSON().GestarLogon = value;
+        this.doorsLogon = value;
     }
 
     get hasApiKey() {

@@ -711,7 +711,7 @@ u.changePwdNextLogon = true;
 await u.save();
 ```
 
-- Setters User: `name`, `fullName`, `login`, `password`, `disabled`, `changePwdNextLogon`, `email`, `phone`.
+- Setters User: `name`, `fullName`, `login`, `password`, `disabled`, `changePwdNextLogon`, `email`, `phone`, `doorsLogon` (habilita el login propio de Doors; una cuenta nueva nace en `false` y no puede entrar). Alias histórico: `gestarLogon`.
 - `account.TYPE`: 0 = user (en SQL), 1/2 = group. En `accountsNew()`: 1 = user, 2 = group.
 - ⚠️ **No setear `password` y `changePwdNextLogon=true` en el mismo `save()`:** el server resetea el flag al recibir un password nuevo. Hacerlo en **dos saves separados** (primero password, después el flag con `Password = null`).
 - Membresía vive en `SYS_ACC_REL` (`ACC_ID_PARENT` = grupo, `ACC_ID_CHILD` = miembro). `SYS_ACC_USERS` es datos del usuario (login/pwd/flags), NO membresía.
