@@ -10,6 +10,18 @@ Base de conocimiento interna del equipo de desarrollo Cloudy/Fluye, alojada en N
 - **MCP:** Configurado como `notionApi` en Claude Code (scope: user)
 - **Integration:** Token `ntn_...` en `~/.claude.json` (env `NOTION_TOKEN`)
 
+### Espejo público: cloudykb.blogspot.com
+
+Los artículos viejos (los que vienen del KB de Cloudy) están también en
+**https://cloudykb.blogspot.com**, público y sin login. Sirve cuando no hay MCP de Notion a mano:
+
+```bash
+curl -sS "https://cloudykb.blogspot.com/search?q=datalist"          # buscar
+curl -sS "https://cloudykb.blogspot.com/2020/09/datalist-extendido.html" -o art.html
+```
+
+El cuerpo del post está en `<div class='post-body entry-content'>`; el código, dentro de `<pre>`.
+
 ### Cómo descargar un artículo a local
 
 1. Buscar el `page_id` en el índice de abajo o con `mcp__notionApi__API-post-search` → query: "término"
@@ -75,8 +87,8 @@ Desarrollo, Doors, Controles, Base de datos, Errores, Herramientas, Soporte, Con
 
 ### Controles (generic3/generic6/liveforms7)
 
-| Artículo | Etiquetas | Fecha |
-|----------|-----------|-------|
+| Artículo | Etiquetas | Fecha | Local |
+|----------|-----------|-------|-------|
 | Búsqueda custom autocomplete personalizada | — | 2025-10-23 |
 | Controls6 - Textbox readonly con link | — | 2025-09-15 |
 | Control Notas Javascript | Desarrollo, Doors, Controles | 2025-05-21 |
@@ -87,9 +99,9 @@ Desarrollo, Doors, Controles, Base de datos, Errores, Herramientas, Soporte, Con
 | Usar fieldsets invisibles para ordenar los controles | Desarrollo, Doors, Controles | 2024-11-12 |
 | Escribir el código de los controles en VS Code + Github | Desarrollo, Doors, Controles | 2025-04-07 |
 | Agregar etiqueta correctamente alineada a un control HTMLRaw | Controles | 2024-02-24 |
-| Datalist sin permisos | Controles | 2023-12-29 |
-| Datalist Extendido | Controles | 2023-12-29 |
-| SelectKeywords editable | Controles | 2023-12-29 |
+| Datalist sin permisos | Controles | 2023-12-29 | ✅ `datalist_sin_permisos.md` |
+| Datalist Extendido | Controles | 2023-12-29 | ✅ `datalist_extendido.md` |
+| SelectKeywords editable | Controles | 2023-12-29 | ✅ `selectkeywords_editable.md` |
 | SearchViewer | Controles | 2023-12-29 |
 | Agregar botón en la primera posición en la Toolbar del Generic3 | Controles | 2023-12-29 |
 | Modificar un Option de clsSelectFolder o clsSelectKeywords | Controles | 2023-12-29 |
