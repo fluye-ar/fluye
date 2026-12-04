@@ -634,6 +634,214 @@ window.fluye = {
                 b._timer = setTimeout(b.volcar, b.demora);
             },
 
+            /**
+            Manda lo grabado a la consola del server, con la descripcion del usuario.
+
+            Va en UNA fila, no una por linea: es un documento que se abre entero, no un log
+            que se consulta. El tag1 'user-report-web' distingue estos -- que los manda una
+            persona a proposito -- de los crashes que captura sconsole.wire() solo.
+            La instancia y el login los completa sconsole.
+
+            Para leerlos, igualdad o IN -- nunca LIKE:
+
+                WHERE tag1 IN ('user-report-web')          -- sumar aca los origenes nuevos
+
+            Da Index Only Scan sobre el indice (tag1, tag2) que ya existe. El comodin
+            'user-report%' NO va: la columna usa collation ci_ai (no determinista), Postgres
+            no admite LIKE sobre esas, y forzarlo con COLLATE "C" compila pero se come un Seq
+            Scan de la tabla entera (215.000 bloques, ~1 GB, medido 2026-12-04).
+
+            @param {string} queHacia - Lo que escribio el usuario. Sin esto del otro lado
+                                       llega un log sin saber que buscar.
+            @returns {Promise<boolean>} Si se pudo mandar
+            */
+            enviar: async function (queHacia) {
+                let b = fluye.console.buffer;
+                b.volcar();
+                let ses = fluye.doorsSession;
+                if (!ses) return false;
+
+                let cabecera = [
+                    'REPORTE DE PROBLEMA',
+                    'que hacia: ' + (queHacia || '(no lo escribio)'),
+                    'cuando: ' + new Date().toString(),
+                    'donde: ' + location.href,
+                    'navegador: ' + navigator.userAgent,
+                ].join('\n');
+
+                try {
+                    let r = await ses.sconsole.log(cabecera + '\n\n--- consola ---\n' + b.leer(),
+                                                   { consoleTag1: 'user-report-web' });
+                    return !!r;     // sconsole es fire-and-forget: si fallo devuelve undefined
+                } catch (e) {
+                    return false;
+                }
+            },
+
+            /**
+            Abre el dialogo, pide que paso y manda. Es lo que cuelga del boton.
+            @returns {Promise<boolean>} Si se mando
+            */
+            pedirYEnviar: async function () {
+                let b = fluye.console.buffer;
+                let texto = await b._preguntar();
+                if (texto === null) return false;        // cancelo
+
+                let ok = await b.enviar(texto);
+                await b._avisar(ok);
+                return ok;
+            },
+
+            /**
+            El dialogo que pide que paso. Es propio y sin dependencias a proposito: el shell
+            de Doors corre Bootstrap 3 (jQuery 2.1.1) y fluye.bs.confirm necesita Bootstrap 5,
+            asi que ahi no abria nada -- fallaba mudo justo en la pantalla donde vive el boton.
+            Los colores salen de los tokens --fl-* del skin cuando estan, con fallback claro.
+
+            @returns {Promise<string|null>} Lo que escribio, o null si cancelo
+            */
+            _preguntar: function () {
+                let b = fluye.console.buffer;
+                return new Promise(function (listo) {
+                    let v = b._vars();
+                    let fondo = b._capa();
+                    fondo.innerHTML =
+                        '<div role="dialog" aria-modal="true" aria-labelledby="fl-rep-h" style="' + v.caja + '">' +
+                          '<h2 id="fl-rep-h" style="' + v.titulo + '">Reportar un problema</h2>' +
+                          '<p style="' + v.bajada + '">Contanos que estabas haciendo cuando fallo. Con eso sabemos donde mirar.</p>' +
+                          '<textarea id="fl-rep-txt" rows="4" style="' + v.campo + '" ' +
+                            'placeholder="Ej: abri un contacto desde el listado y la pantalla quedo en blanco"></textarea>' +
+                          '<p style="' + v.nota + '">Se envia tu mensaje y la consola del navegador. ' +
+                            'No se envian tus datos ni lo que tengas escrito en pantalla.</p>' +
+                          '<div style="' + v.pie + '">' +
+                            '<button type="button" id="fl-rep-no" style="' + v.btn + '">Cancelar</button>' +
+                            '<button type="button" id="fl-rep-si" style="' + v.btnSi + '">Enviar reporte</button>' +
+                          '</div>' +
+                        '</div>';
+                    document.body.appendChild(fondo);
+
+                    let ta = fondo.querySelector('#fl-rep-txt');
+                    let cerrar = function (valor) {
+                        document.removeEventListener('keydown', alTeclado, true);
+                        fondo.remove();
+                        listo(valor);
+                    };
+                    let alTeclado = function (e) {
+                        if (e.key === 'Escape') { e.preventDefault(); cerrar(null); }
+                        // Ctrl/Cmd+Enter manda, que es lo que espera cualquiera en un textarea
+                        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); cerrar(ta.value); }
+                    };
+                    document.addEventListener('keydown', alTeclado, true);
+                    fondo.querySelector('#fl-rep-no').onclick = function () { cerrar(null); };
+                    fondo.querySelector('#fl-rep-si').onclick = function () { cerrar(ta.value); };
+                    fondo.onclick = function (e) { if (e.target === fondo) cerrar(null); };
+                    setTimeout(function () { try { ta.focus(); } catch (e) { } }, 50);
+                });
+            },
+
+            /** Avisa como salio. Mismo dialogo, un solo boton. */
+            _avisar: function (ok) {
+                let b = fluye.console.buffer;
+                return new Promise(function (listo) {
+                    let v = b._vars();
+                    let fondo = b._capa();
+                    fondo.innerHTML =
+                        '<div role="alertdialog" aria-modal="true" style="' + v.caja + '">' +
+                          '<h2 style="' + v.titulo + '">' + (ok ? 'Reporte enviado' : 'No se pudo enviar') + '</h2>' +
+                          '<p style="' + v.bajada + '">' + (ok
+                              ? 'Ya lo tenemos. Si hace falta te escribimos.'
+                              : 'Revisa la conexion y proba de nuevo. Lo que grabo el navegador sigue guardado.') + '</p>' +
+                          '<div style="' + v.pie + '"><button type="button" id="fl-rep-ok" style="' + v.btnSi + '">Entendido</button></div>' +
+                        '</div>';
+                    document.body.appendChild(fondo);
+                    let salir = function () { fondo.remove(); listo(); };
+                    fondo.querySelector('#fl-rep-ok').onclick = salir;
+                    fondo.onclick = function (e) { if (e.target === fondo) salir(); };
+                    setTimeout(function () { try { fondo.querySelector('#fl-rep-ok').focus(); } catch (e) { } }, 50);
+                });
+            },
+
+            /**
+            Si la pagina esta en modo oscuro.
+
+            Primero la clase del skin, que es el contrato explicito (fluye-brand.css define
+            .fluye-dark y .fluye-light sobre el body). Si no esta -- otra web, una pantalla
+            vieja --, se mide el fondo real por luminancia, y como ultimo recurso se respeta
+            lo que tenga configurado el sistema.
+            */
+            _esOscuro: function () {
+                try {
+                    let cl = (document.body.className || '') + ' ' + (document.documentElement.className || '');
+                    if (/\bfluye-dark\b/.test(cl)) return true;
+                    if (/\bfluye-light\b/.test(cl)) return false;
+
+                    let n = document.body;
+                    while (n) {
+                        let c = getComputedStyle(n).backgroundColor;
+                        let m = /rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/.exec(c || '');
+                        if (m && (m[4] === undefined || parseFloat(m[4]) > 0.5)) {
+                            // luminancia percibida (ITU-R BT.601)
+                            let lum = (0.299 * +m[1] + 0.587 * +m[2] + 0.114 * +m[3]) / 255;
+                            return lum < 0.5;
+                        }
+                        n = n.parentElement;
+                    }
+                    return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+                } catch (e) { return false; }
+            },
+
+            _capa: function () {
+                let d = document.createElement('div');
+                d.id = 'fl-rep-capa';
+                d.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:rgba(8,18,30,.55);' +
+                    'display:flex;align-items:center;justify-content:center;padding:16px';
+                return d;
+            },
+
+            // Un estilo por pieza, inline: el CSS del host varia demasiado entre el shell, los
+            // forms viejos y cualquier otra web como para confiar en clases.
+            //
+            // Los colores salen de los tokens --fl-* cuando el skin esta cargado. Cuando no
+            // -- el shell de Doors no los define --, el fallback NO puede ser fijo: hay modo
+            // claro y oscuro, y una tarjeta blanca sobre la app en oscuro es un fogonazo. Se
+            // decide mirando el fondo real de la pagina, que es cierto en los dos modos y no
+            // depende de que nadie mantenga una clase.
+            _vars: function () {
+                let leer = function (n, def) {
+                    try {
+                        let v = getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+                        return v || def;
+                    } catch (e) { return def; }
+                };
+                let oscuro = fluye.console.buffer._esOscuro();
+                let def = oscuro
+                    ? { sup: '#1b3049', ink: '#e6edf5', dim: '#9fb0c2', faint: '#647688',
+                        glow: '#6fa8dc', hair: 'rgba(255,255,255,.14)' }
+                    : { sup: '#ffffff', ink: '#15263b', dim: '#51688a', faint: '#8795a6',
+                        glow: '#3d7fbf', hair: 'rgba(21,38,59,.16)' };
+                let sup = leer('--fl-surface', def.sup);
+                let tinta = leer('--fl-ink', def.ink);
+                let tenue = leer('--fl-ink-dim', def.dim);
+                let flojo = leer('--fl-ink-faint', def.faint);
+                let acento = leer('--fl-glow', def.glow);
+                let pelo = leer('--fl-hair-2', def.hair);
+                let base = 'font-family:inherit;box-sizing:border-box;';
+                return {
+                    caja: base + 'background:' + sup + ';color:' + tinta + ';width:100%;max-width:440px;' +
+                        'border-radius:12px;padding:22px;box-shadow:0 18px 50px rgba(0,0,0,.35);max-height:90vh;overflow:auto',
+                    titulo: base + 'margin:0 0 8px;font-size:18px;font-weight:600;color:' + tinta,
+                    bajada: base + 'margin:0 0 12px;font-size:14px;line-height:1.5;color:' + tenue,
+                    campo: base + 'width:100%;padding:9px 11px;border-radius:8px;border:1px solid ' + pelo +
+                        ';background:transparent;color:' + tinta + ';font-size:14px;resize:vertical',
+                    nota: base + 'margin:10px 0 0;font-size:12px;line-height:1.45;color:' + flojo,
+                    pie: base + 'display:flex;gap:8px;justify-content:flex-end;margin-top:18px',
+                    btn: base + 'padding:8px 16px;border-radius:8px;cursor:pointer;font-size:14px;' +
+                        'border:1px solid ' + pelo + ';background:transparent;color:' + tenue,
+                    btnSi: base + 'padding:8px 16px;border-radius:8px;cursor:pointer;font-size:14px;font-weight:600;' +
+                        'border:1px solid ' + acento + ';background:' + acento + ';color:#fff',
+                };
+            },
+
             _aLinea: function (l) {
                 let hh = l.hora.toTimeString().slice(0, 8) + '.' + String(l.hora.getMilliseconds()).padStart(3, '0');
                 return hh + ' ' + l.method.toUpperCase() + ' ' + l.texto + (l.veces > 1 ? ' (x' + l.veces + ')' : '');
