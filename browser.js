@@ -505,43 +505,43 @@ window.fluye = {
             // key compartida el shell y el form se pisan al volcar (los dos leen, anteponen lo
             // suyo y escriben; el ultimo gana y el otro pierde sus lineas). Ademas sirve para
             // saber donde paso cada cosa: "se rompio al abrir el documento" es el form, no el
-            // shell. leer() junta todas las keys y las ordena por hora.
-            prefijo: 'fluye.consoleLog',
+            // shell. read() junta todas las keys y las ordena por hora.
+            prefix: 'fluye.consoleLog',
             get key() {
                 let b = fluye.console.buffer;
                 if (!b._key) {
                     let top = false;
                     try { top = window.self === window.top; } catch (e) { }   // cross-origin: tratar como iframe
-                    b._key = b.prefijo + (top ? '' : '.' + (b._nombreDelContexto() || 'frame'));
+                    b._key = b.prefix + (top ? '' : '.' + (b._contextName() || 'frame'));
                 }
                 return b._key;
             },
             maxTotal: 128 * 1024,   // tope del buffer entero, como app7
-            maxLinea: 2 * 1024,     // una linea sola no se puede comer el buffer
-            demora: 2000,           // ms entre volcados a localStorage
+            maxLine: 2 * 1024,      // una linea sola no se puede comer el buffer
+            delay: 2000,            // ms entre flushes a localStorage
 
-            _mem: [],               // lineas todavia no volcadas, mas nueva primero
-            _ultima: null,          // para deduplicar repetidas consecutivas
+            _mem: [],               // lineas todavia no flusheadas, mas nueva primero
+            _last: null,            // para deduplicar repetidas consecutivas
             _timer: null,
-            _roto: false,           // localStorage no disponible: se sigue solo en memoria
+            _broken: false,         // localStorage no disponible: se sigue solo en memoria
 
             /** Agrega una linea. La llama el override de console; no hace falta usarla a mano. */
             push: function (method, args) {
                 try {
                     let b = fluye.console.buffer;
-                    let texto = args.map(b._aTexto).join(' ');
-                    if (texto.length > b.maxLinea) texto = texto.slice(0, b.maxLinea) + '...[cortado]';
+                    let text = args.map(b._toText).join(' ');
+                    if (text.length > b.maxLine) text = text.slice(0, b.maxLine) + '...[cortado]';
 
                     // Repetida consecutiva: sube el contador en vez de agregar otra. Un
                     // console.log adentro de un for llenaba el buffer con la misma linea.
-                    if (b._ultima && b._ultima.method === method && b._ultima.texto === texto) {
-                        b._ultima.veces++;
-                        b._programarVolcado();
+                    if (b._last && b._last.method === method && b._last.text === text) {
+                        b._last.times++;
+                        b._scheduleFlush();
                         return;
                     }
-                    b._ultima = { method: method, texto: texto, veces: 1, hora: new Date() };
-                    b._mem.unshift(b._ultima);
-                    b._programarVolcado();
+                    b._last = { method: method, text: text, times: 1, at: new Date() };
+                    b._mem.unshift(b._last);
+                    b._scheduleFlush();
                 } catch (e) { }     // el buffer nunca puede romper un console.log
             },
 
@@ -550,32 +550,32 @@ window.fluye = {
             todos los contextos (shell + los iframes de los forms) en una sola tira ordenada
             por hora, que es como se lee un incidente: sin saber de antemano donde paso.
             */
-            leer: function () {
+            read: function () {
                 let b = fluye.console.buffer;
-                let partes = [];
-                let mio = b._mem.map(b._aLinea);
-                if (mio.length) partes.push({ de: b._deQuien(b.key), lineas: mio });
+                let parts = [];
+                let mine = b._mem.map(b._toLine);
+                if (mine.length) parts.push({ from: b._whoFrom(b.key), lines: mine });
                 for (let k of b._keys()) {
                     let txt = '';
                     try { txt = localStorage.getItem(k) || ''; } catch (e) { }
-                    if (txt) partes.push({ de: b._deQuien(k), lineas: txt.split('\n') });
+                    if (txt) parts.push({ from: b._whoFrom(k), lines: txt.split('\n') });
                 }
-                if (partes.length === 1) return partes[0].lineas.join('\n');
+                if (parts.length === 1) return parts[0].lines.join('\n');
 
                 // Varias fuentes: se marca cada linea con su contexto y se ordena por hora.
                 // Las lineas arrancan con HH:MM:SS.mmm, asi que alcanza con comparar el texto.
-                let todas = [];
-                for (let p of partes) for (let l of p.lineas) if (l) todas.push((p.de ? '[' + p.de + '] ' : '') + l);
-                return todas.sort(function (x, y) {
+                let all = [];
+                for (let p of parts) for (let l of p.lines) if (l) all.push((p.from ? '[' + p.from + '] ' : '') + l);
+                return all.sort(function (x, y) {
                     let a = x.slice(x.indexOf(']') + 1).trim(), c = y.slice(y.indexOf(']') + 1).trim();
                     return a < c ? 1 : (a > c ? -1 : 0);     // descendente: mas nuevo primero
                 }).join('\n');
             },
 
             /** Vacia el buffer: memoria y lo guardado por todos los contextos. */
-            limpiar: function () {
+            clear: function () {
                 let b = fluye.console.buffer;
-                b._mem = []; b._ultima = null;
+                b._mem = []; b._last = null;
                 try { for (let k of b._keys()) localStorage.removeItem(k); } catch (e) { }
             },
 
@@ -585,20 +585,20 @@ window.fluye = {
                 try {
                     for (let i = 0; i < localStorage.length; i++) {
                         let k = localStorage.key(i);
-                        if (k && k.indexOf(b.prefijo) === 0) r.push(k);
+                        if (k && k.indexOf(b.prefix) === 0) r.push(k);
                     }
                 } catch (e) { }
                 return r;
             },
 
-            _deQuien: function (k) {
+            _whoFrom: function (k) {
                 let b = fluye.console.buffer;
-                return k === b.prefijo ? '' : k.slice(b.prefijo.length + 1);
+                return k === b.prefix ? '' : k.slice(b.prefix.length + 1);
             },
 
             // De donde sale el nombre del iframe: el name del window, el id del propio script
             // o, si no hay nada, el archivo de la URL. Solo para distinguirlos en el reporte.
-            _nombreDelContexto: function () {
+            _contextName: function () {
                 try {
                     if (window.name) return String(window.name).slice(0, 40);
                     let s = document.currentScript;
@@ -609,70 +609,75 @@ window.fluye = {
             },
 
             /** Baja lo que haya en memoria a localStorage. Se llama sola; sirve para forzarlo. */
-            volcar: function () {
+            flush: function () {
                 let b = fluye.console.buffer;
                 clearTimeout(b._timer); b._timer = null;
-                if (!b._mem.length || b._roto) return;
-                let nuevas = b._mem.map(b._aLinea).join('\n');
-                b._mem = []; b._ultima = null;      // la proxima linea ya no dedupea contra lo volcado
+                if (!b._mem.length || b._broken) return;
+                let newLines = b._mem.map(b._toLine).join('\n');
+                b._mem = []; b._last = null;        // la proxima linea ya no dedupea contra lo flusheado
                 try {
-                    let todo = nuevas + '\n' + (localStorage.getItem(b.key) || '');
-                    if (todo.length > b.maxTotal) todo = todo.slice(0, b.maxTotal);
-                    localStorage.setItem(b.key, todo);
+                    let all = newLines + '\n' + (localStorage.getItem(b.key) || '');
+                    if (all.length > b.maxTotal) all = all.slice(0, b.maxTotal);
+                    localStorage.setItem(b.key, all);
                 } catch (e) {
                     // Sin lugar (quota) o localStorage bloqueado: se intenta con la mitad y,
                     // si tampoco entra, se deja de persistir en vez de tirar errores por pagina.
                     try {
-                        localStorage.setItem(b.key, nuevas.slice(0, Math.floor(b.maxTotal / 2)));
-                    } catch (e2) { b._roto = true; }
+                        localStorage.setItem(b.key, newLines.slice(0, Math.floor(b.maxTotal / 2)));
+                    } catch (e2) { b._broken = true; }
                 }
             },
 
-            _programarVolcado: function () {
+            _scheduleFlush: function () {
                 let b = fluye.console.buffer;
                 if (b._timer) return;
-                b._timer = setTimeout(b.volcar, b.demora);
+                b._timer = setTimeout(b.flush, b.delay);
             },
 
             /**
-            Manda lo grabado a la consola del server, con la descripcion del usuario.
+            Manda el reporte al endpoint POST /api/v9/issue-report, que graba la fila en
+            node_console (tag1='issue-report-web', tag2=instance, tag3=login) y dispara
+            el mail a soporte@fluye.ar con la captura como adjunto si vino.
 
-            Va en UNA fila, no una por linea: es un documento que se abre entero, no un log
-            que se consulta. El tag1 'user-report-web' distingue estos -- que los manda una
-            persona a proposito -- de los crashes que captura sconsole.wire() solo.
-            La instancia y el login los completa sconsole.
+            Se cambio del sconsole.log directo al endpoint porque desde el browser no
+            podemos ni mandar mail (el token vive en env de Vercel, no se reparte al
+            cliente) ni adjuntar la captura (100-500 KB de base64 no entran en
+            node_console.data, que ya pesa GB).
 
-            Para leerlos, igualdad o IN -- nunca LIKE:
+            Para leer los reportes en node_console, igualdad o IN -- nunca LIKE:
 
-                WHERE tag1 IN ('user-report-web')          -- sumar aca los origenes nuevos
+                WHERE tag1 IN ('issue-report-web')
 
-            Da Index Only Scan sobre el indice (tag1, tag2) que ya existe. El comodin
-            'user-report%' NO va: la columna usa collation ci_ai (no determinista), Postgres
-            no admite LIKE sobre esas, y forzarlo con COLLATE "C" compila pero se come un Seq
+            Da Index Only Scan sobre el indice (tag1, tag2). El comodin 'issue-report%'
+            NO va: la columna usa collation ci_ai (no determinista), Postgres no admite
+            LIKE sobre esas, y forzarlo con COLLATE "C" compila pero se come un Seq
             Scan de la tabla entera (215.000 bloques, ~1 GB, medido 2026-12-04).
 
-            @param {string} queHacia - Lo que escribio el usuario. Sin esto del otro lado
-                                       llega un log sin saber que buscar.
-            @returns {Promise<boolean>} Si se pudo mandar
+            @param {string} what - Lo que escribio el usuario. Sin esto del otro lado
+                                   llega un log sin saber que buscar.
+            @param {string} [screenshot] - dataURL base64 ('data:image/png;base64,...'). Tope ~2 MB.
+            @returns {Promise<boolean>} Si el server recibio el reporte (independiente de
+                                        si el mail pudo salir: la fila queda guardada igual).
             */
-            enviar: async function (queHacia) {
+            report: async function (what, screenshot) {
                 let b = fluye.console.buffer;
-                b.volcar();
+                b.flush();
                 let ses = fluye.doorsSession;
                 if (!ses) return false;
 
-                let cabecera = [
-                    'REPORTE DE PROBLEMA',
-                    'que hacia: ' + (queHacia || '(no lo escribio)'),
-                    'cuando: ' + new Date().toString(),
-                    'donde: ' + location.href,
-                    'navegador: ' + navigator.userAgent,
+                let header = [
+                    'what:    ' + (what || '(not specified)'),
+                    'where:   ' + location.href,
+                    'browser: ' + navigator.userAgent,
                 ].join('\n');
+                let consoleLog = header + '\n\n--- console ---\n' + b.read();
 
                 try {
-                    let r = await ses.sconsole.log(cabecera + '\n\n--- consola ---\n' + b.leer(),
-                                                   { consoleTag1: 'user-report-web' });
-                    return !!r;     // sconsole es fire-and-forget: si fallo devuelve undefined
+                    await ses.fluyeClient.fetch('issue-report', {
+                        method: 'POST',
+                        params: { what: what || '', consoleLog, screenshot: screenshot || undefined },
+                    });
+                    return true;
                 } catch (e) {
                     return false;
                 }
@@ -682,13 +687,13 @@ window.fluye = {
             Abre el dialogo, pide que paso y manda. Es lo que cuelga del boton.
             @returns {Promise<boolean>} Si se mando
             */
-            pedirYEnviar: async function () {
+            promptAndReport: async function () {
                 let b = fluye.console.buffer;
-                let texto = await b._preguntar();
-                if (texto === null) return false;        // cancelo
+                let text = await b._prompt();
+                if (text === null) return false;        // cancelo
 
-                let ok = await b.enviar(texto);
-                await b._avisar(ok);
+                let ok = await b.report(text);
+                await b._notify(ok);
                 return ok;
             },
 
@@ -700,64 +705,64 @@ window.fluye = {
 
             @returns {Promise<string|null>} Lo que escribio, o null si cancelo
             */
-            _preguntar: function () {
+            _prompt: function () {
                 let b = fluye.console.buffer;
-                return new Promise(function (listo) {
+                return new Promise(function (done) {
                     let v = b._vars();
-                    let fondo = b._capa();
-                    fondo.innerHTML =
-                        '<div role="dialog" aria-modal="true" aria-labelledby="fl-rep-h" style="' + v.caja + '">' +
-                          '<h2 id="fl-rep-h" style="' + v.titulo + '">Reportar un problema</h2>' +
-                          '<p style="' + v.bajada + '">Contanos que estabas haciendo cuando fallo. Con eso sabemos donde mirar.</p>' +
-                          '<textarea id="fl-rep-txt" rows="4" style="' + v.campo + '" ' +
+                    let overlay = b._overlay();
+                    overlay.innerHTML =
+                        '<div role="dialog" aria-modal="true" aria-labelledby="fl-rep-h" style="' + v.box + '">' +
+                          '<h2 id="fl-rep-h" style="' + v.title + '">Reportar un problema</h2>' +
+                          '<p style="' + v.sub + '">Contanos que estabas haciendo cuando fallo. Con eso sabemos donde mirar.</p>' +
+                          '<textarea id="fl-rep-txt" rows="4" style="' + v.field + '" ' +
                             'placeholder="Ej: abri un contacto desde el listado y la pantalla quedo en blanco"></textarea>' +
-                          '<p style="' + v.nota + '">Se envia tu mensaje y la consola del navegador. ' +
+                          '<p style="' + v.note + '">Se envia tu mensaje y la consola del navegador. ' +
                             'No se envian tus datos ni lo que tengas escrito en pantalla.</p>' +
-                          '<div style="' + v.pie + '">' +
+                          '<div style="' + v.foot + '">' +
                             '<button type="button" id="fl-rep-no" style="' + v.btn + '">Cancelar</button>' +
-                            '<button type="button" id="fl-rep-si" style="' + v.btnSi + '">Enviar reporte</button>' +
+                            '<button type="button" id="fl-rep-si" style="' + v.btnOk + '">Enviar reporte</button>' +
                           '</div>' +
                         '</div>';
-                    document.body.appendChild(fondo);
+                    document.body.appendChild(overlay);
 
-                    let ta = fondo.querySelector('#fl-rep-txt');
-                    let cerrar = function (valor) {
-                        document.removeEventListener('keydown', alTeclado, true);
-                        fondo.remove();
-                        listo(valor);
+                    let ta = overlay.querySelector('#fl-rep-txt');
+                    let close = function (value) {
+                        document.removeEventListener('keydown', onKey, true);
+                        overlay.remove();
+                        done(value);
                     };
-                    let alTeclado = function (e) {
-                        if (e.key === 'Escape') { e.preventDefault(); cerrar(null); }
+                    let onKey = function (e) {
+                        if (e.key === 'Escape') { e.preventDefault(); close(null); }
                         // Ctrl/Cmd+Enter manda, que es lo que espera cualquiera en un textarea
-                        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); cerrar(ta.value); }
+                        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); close(ta.value); }
                     };
-                    document.addEventListener('keydown', alTeclado, true);
-                    fondo.querySelector('#fl-rep-no').onclick = function () { cerrar(null); };
-                    fondo.querySelector('#fl-rep-si').onclick = function () { cerrar(ta.value); };
-                    fondo.onclick = function (e) { if (e.target === fondo) cerrar(null); };
+                    document.addEventListener('keydown', onKey, true);
+                    overlay.querySelector('#fl-rep-no').onclick = function () { close(null); };
+                    overlay.querySelector('#fl-rep-si').onclick = function () { close(ta.value); };
+                    overlay.onclick = function (e) { if (e.target === overlay) close(null); };
                     setTimeout(function () { try { ta.focus(); } catch (e) { } }, 50);
                 });
             },
 
             /** Avisa como salio. Mismo dialogo, un solo boton. */
-            _avisar: function (ok) {
+            _notify: function (ok) {
                 let b = fluye.console.buffer;
-                return new Promise(function (listo) {
+                return new Promise(function (done) {
                     let v = b._vars();
-                    let fondo = b._capa();
-                    fondo.innerHTML =
-                        '<div role="alertdialog" aria-modal="true" style="' + v.caja + '">' +
-                          '<h2 style="' + v.titulo + '">' + (ok ? 'Reporte enviado' : 'No se pudo enviar') + '</h2>' +
-                          '<p style="' + v.bajada + '">' + (ok
+                    let overlay = b._overlay();
+                    overlay.innerHTML =
+                        '<div role="alertdialog" aria-modal="true" style="' + v.box + '">' +
+                          '<h2 style="' + v.title + '">' + (ok ? 'Reporte enviado' : 'No se pudo enviar') + '</h2>' +
+                          '<p style="' + v.sub + '">' + (ok
                               ? 'Ya lo tenemos. Si hace falta te escribimos.'
                               : 'Revisa la conexion y proba de nuevo. Lo que grabo el navegador sigue guardado.') + '</p>' +
-                          '<div style="' + v.pie + '"><button type="button" id="fl-rep-ok" style="' + v.btnSi + '">Entendido</button></div>' +
+                          '<div style="' + v.foot + '"><button type="button" id="fl-rep-ok" style="' + v.btnOk + '">Entendido</button></div>' +
                         '</div>';
-                    document.body.appendChild(fondo);
-                    let salir = function () { fondo.remove(); listo(); };
-                    fondo.querySelector('#fl-rep-ok').onclick = salir;
-                    fondo.onclick = function (e) { if (e.target === fondo) salir(); };
-                    setTimeout(function () { try { fondo.querySelector('#fl-rep-ok').focus(); } catch (e) { } }, 50);
+                    document.body.appendChild(overlay);
+                    let exit = function () { overlay.remove(); done(); };
+                    overlay.querySelector('#fl-rep-ok').onclick = exit;
+                    overlay.onclick = function (e) { if (e.target === overlay) exit(); };
+                    setTimeout(function () { try { overlay.querySelector('#fl-rep-ok').focus(); } catch (e) { } }, 50);
                 });
             },
 
@@ -769,7 +774,7 @@ window.fluye = {
             vieja --, se mide el fondo real por luminancia, y como ultimo recurso se respeta
             lo que tenga configurado el sistema.
             */
-            _esOscuro: function () {
+            _isDark: function () {
                 try {
                     let cl = (document.body.className || '') + ' ' + (document.documentElement.className || '');
                     if (/\bfluye-dark\b/.test(cl)) return true;
@@ -790,7 +795,7 @@ window.fluye = {
                 } catch (e) { return false; }
             },
 
-            _capa: function () {
+            _overlay: function () {
                 let d = document.createElement('div');
                 d.id = 'fl-rep-capa';
                 d.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:rgba(8,18,30,.55);' +
@@ -807,49 +812,49 @@ window.fluye = {
             // decide mirando el fondo real de la pagina, que es cierto en los dos modos y no
             // depende de que nadie mantenga una clase.
             _vars: function () {
-                let leer = function (n, def) {
+                let readVar = function (n, def) {
                     try {
                         let v = getComputedStyle(document.documentElement).getPropertyValue(n).trim();
                         return v || def;
                     } catch (e) { return def; }
                 };
-                let oscuro = fluye.console.buffer._esOscuro();
-                let def = oscuro
+                let dark = fluye.console.buffer._isDark();
+                let def = dark
                     ? { sup: '#1b3049', ink: '#e6edf5', dim: '#9fb0c2', faint: '#647688',
                         glow: '#6fa8dc', hair: 'rgba(255,255,255,.14)' }
                     : { sup: '#ffffff', ink: '#15263b', dim: '#51688a', faint: '#8795a6',
                         glow: '#3d7fbf', hair: 'rgba(21,38,59,.16)' };
-                let sup = leer('--fl-surface', def.sup);
-                let tinta = leer('--fl-ink', def.ink);
-                let tenue = leer('--fl-ink-dim', def.dim);
-                let flojo = leer('--fl-ink-faint', def.faint);
-                let acento = leer('--fl-glow', def.glow);
-                let pelo = leer('--fl-hair-2', def.hair);
+                let surface = readVar('--fl-surface', def.sup);
+                let ink = readVar('--fl-ink', def.ink);
+                let inkDim = readVar('--fl-ink-dim', def.dim);
+                let inkFaint = readVar('--fl-ink-faint', def.faint);
+                let accent = readVar('--fl-glow', def.glow);
+                let hair = readVar('--fl-hair-2', def.hair);
                 let base = 'font-family:inherit;box-sizing:border-box;';
                 return {
-                    caja: base + 'background:' + sup + ';color:' + tinta + ';width:100%;max-width:440px;' +
+                    box: base + 'background:' + surface + ';color:' + ink + ';width:100%;max-width:440px;' +
                         'border-radius:12px;padding:22px;box-shadow:0 18px 50px rgba(0,0,0,.35);max-height:90vh;overflow:auto',
-                    titulo: base + 'margin:0 0 8px;font-size:18px;font-weight:600;color:' + tinta,
-                    bajada: base + 'margin:0 0 12px;font-size:14px;line-height:1.5;color:' + tenue,
-                    campo: base + 'width:100%;padding:9px 11px;border-radius:8px;border:1px solid ' + pelo +
-                        ';background:transparent;color:' + tinta + ';font-size:14px;resize:vertical',
-                    nota: base + 'margin:10px 0 0;font-size:12px;line-height:1.45;color:' + flojo,
-                    pie: base + 'display:flex;gap:8px;justify-content:flex-end;margin-top:18px',
+                    title: base + 'margin:0 0 8px;font-size:18px;font-weight:600;color:' + ink,
+                    sub: base + 'margin:0 0 12px;font-size:14px;line-height:1.5;color:' + inkDim,
+                    field: base + 'width:100%;padding:9px 11px;border-radius:8px;border:1px solid ' + hair +
+                        ';background:transparent;color:' + ink + ';font-size:14px;resize:vertical',
+                    note: base + 'margin:10px 0 0;font-size:12px;line-height:1.45;color:' + inkFaint,
+                    foot: base + 'display:flex;gap:8px;justify-content:flex-end;margin-top:18px',
                     btn: base + 'padding:8px 16px;border-radius:8px;cursor:pointer;font-size:14px;' +
-                        'border:1px solid ' + pelo + ';background:transparent;color:' + tenue,
-                    btnSi: base + 'padding:8px 16px;border-radius:8px;cursor:pointer;font-size:14px;font-weight:600;' +
-                        'border:1px solid ' + acento + ';background:' + acento + ';color:#fff',
+                        'border:1px solid ' + hair + ';background:transparent;color:' + inkDim,
+                    btnOk: base + 'padding:8px 16px;border-radius:8px;cursor:pointer;font-size:14px;font-weight:600;' +
+                        'border:1px solid ' + accent + ';background:' + accent + ';color:#fff',
                 };
             },
 
-            _aLinea: function (l) {
-                let hh = l.hora.toTimeString().slice(0, 8) + '.' + String(l.hora.getMilliseconds()).padStart(3, '0');
-                return hh + ' ' + l.method.toUpperCase() + ' ' + l.texto + (l.veces > 1 ? ' (x' + l.veces + ')' : '');
+            _toLine: function (l) {
+                let hh = l.at.toTimeString().slice(0, 8) + '.' + String(l.at.getMilliseconds()).padStart(3, '0');
+                return hh + ' ' + l.method.toUpperCase() + ' ' + l.text + (l.times > 1 ? ' (x' + l.times + ')' : '');
             },
 
             // Los objetos se guardan legibles, sin reventar con referencias circulares ni
             // perder el stack de un Error, que es lo unico que importa cuando algo falla.
-            _aTexto: function (v) {
+            _toText: function (v) {
                 try {
                     if (v === null) return 'null';
                     if (v === undefined) return 'undefined';
@@ -863,11 +868,11 @@ window.fluye = {
                     if (Object.prototype.toString.call(v) === '[object Error]' || (v.stack && v.message !== undefined)) {
                         return (v.stack || (v.name + ': ' + v.message));
                     }
-                    let vistos = new WeakSet();
+                    let seen = new WeakSet();
                     return JSON.stringify(v, function (k, val) {
                         if (typeof val === 'object' && val !== null) {
-                            if (vistos.has(val)) return '[circular]';
-                            vistos.add(val);
+                            if (seen.has(val)) return '[circular]';
+                            seen.add(val);
                         }
                         return val;
                     });
@@ -1313,11 +1318,11 @@ window.fluye = {
     // El volcado espaciado deja hasta 2 s sin guardar. Estos dos son los eventos que si
     // disparan cuando el usuario cierra o cambia de pestania (unload ya no es confiable).
     window.addEventListener('pagehide', function () {
-        if (window.fluye && window.fluye.console) window.fluye.console.buffer.volcar();
+        if (window.fluye && window.fluye.console) window.fluye.console.buffer.flush();
     });
     document.addEventListener('visibilitychange', function () {
         if (document.visibilityState === 'hidden' && window.fluye && window.fluye.console) {
-            window.fluye.console.buffer.volcar();
+            window.fluye.console.buffer.flush();
         }
     });
 })();
