@@ -539,6 +539,28 @@ const acc = await db.openRecordset("SELECT ACC_ID, NAME, EMAIL FROM SYS_ACCOUNTS
 const fields = await db.openRecordset("SELECT COLUMN_NAME, DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'SYS_FIELDS_307'");
 ```
 
+> ⚠️ **REGLA DURA -- `SYS_FIELDS_<FRM_ID>` SIEMPRE con JOIN a `SYS_DOCUMENTS`.**
+>
+> La tabla `SYS_FIELDS_<FRM_ID>` guarda los rows historicos de todos los documentos del form,
+> **incluidos los que estan en papelera** (`SYS_DOCUMENTS.FLD_ID = 0`) **o movidos a otra
+> carpeta**. Un `SELECT ... FROM SYS_FIELDS_XXX` suelto -- sea directo o adentro de un
+> `{{raw}}` de vista -- te devuelve esos tambien.
+>
+> ```sql
+> -- MAL: incluye borrados/papelera
+> SELECT DOC_ID_ALUMNO FROM SYS_FIELDS_542 WHERE DOC_ID_CURSO = 421056
+>
+> -- BIEN: excluye papelera con JOIN + FLD_ID > 0
+> SELECT f.DOC_ID_ALUMNO
+> FROM SYS_FIELDS_542 f
+> INNER JOIN SYS_DOCUMENTS d ON d.DOC_ID = f.DOC_ID
+> WHERE f.DOC_ID_CURSO = 421056 AND d.FLD_ID > 0
+> ```
+>
+> Caso real: FER Amatista 2026-12-07 vista BEAUTY FULL GLOW. Wiz omitio el JOIN y la vista
+> incluyo a una alumna que ya habia sido sacada del curso (inscripcion en papelera). Ver
+> `fluye/docs/segmentacion.md` para el patron completo con filtros raw.
+
 ## MasterDatabase — SQL directo a master
 
 Para queries contra la base de datos master (doorsMaster). Util para consultar tablas compartidas entre instancias (SYS_INSTANCES, configuraciones globales, etc.).

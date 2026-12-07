@@ -118,6 +118,31 @@ El user ve una sola vista. El pedido se resuelve con **una** llamada a `folder.v
 
 Si estás por escribir `CREATE VIEW` en el camino, estás volviendo al patrón viejo — pará.
 
+## REGLA DURA: SYS_FIELDS_XXX siempre con JOIN a SYS_DOCUMENTS
+
+Dentro del `{{raw}}...{{/raw}}` **nunca** hagas `SELECT ... FROM SYS_FIELDS_XXX` suelto -- la tabla `SYS_FIELDS_XXX` guarda **todos los rows históricos** del form, incluidos documentos borrados (en papelera, `FLD_ID=0`) y rows de documentos que fueron movidos a otra carpeta. El filtro de carpeta que aplica `folder.search` por fuera es sobre el documento principal; no te protege de las subqueries internas, esas las escribís vos.
+
+**Siempre** joineá `SYS_FIELDS_XXX` con `SYS_DOCUMENTS` por `DOC_ID` y filtrá con `d.FLD_ID > 0` (para excluir papelera) o con `d.FLD_ID = <folder>` (para fijar la carpeta canónica).
+
+```sql
+-- MAL: trae tambien inscripciones borradas (FLD_ID=0 en papelera)
+SELECT DOC_ID_ALUMNO FROM SYS_FIELDS_542 WHERE DOC_ID_CURSO IN (421056)
+
+-- BIEN: excluye papelera (basta > 0 para la mayoria de los usos)
+SELECT f.DOC_ID_ALUMNO
+FROM SYS_FIELDS_542 f
+INNER JOIN SYS_DOCUMENTS d ON d.DOC_ID = f.DOC_ID
+WHERE f.DOC_ID_CURSO IN (421056) AND d.FLD_ID > 0
+
+-- MEJOR si sabes la carpeta canonica: fijala explicita
+WHERE f.DOC_ID_CURSO IN (421056) AND d.FLD_ID = 5435
+```
+
+**Caso real** (FER Amatista, thread `050037b8` 2026-12-07 vista BEAUTY FULL GLOW):
+Wiz armó el filtro `SYS_DOCUMENTS.DOC_ID IN (SELECT DOC_ID_ALUMNO FROM SYS_FIELDS_542 WHERE DOC_ID_CURSO = 443813)` sin JOIN. La alumna Natalia Aguirre había sido sacada del curso (su inscripción quedó con `FLD_ID=0` en papelera), pero el subquery siguió devolviendo su `DOC_ID_ALUMNO`. La vista mostró 20 alumnas en vez de 19 porque incluyó a Natalia. FER la vio en el listado de WhatsApp y marco el error.
+
+Aplica para **cualquier tabla `SYS_FIELDS_<FRM_ID>`** del cliente, no solo AlumnosPorCursos.
+
 ## Ejemplo canónico: campaña PEELVERANO (Amatista)
 
 *Necesidad*: alumnas (folder 5103) que hicieron cualquiera de 7 cursos puntuales, excepto las que ya recibieron la última campaña.
@@ -128,8 +153,10 @@ Si estás por escribir `CREATE VIEW` en el camino, estás volviendo al patrón v
 -- 1) vista SQL auxiliar
 CREATE VIEW CAMPANA_PEELVERANO AS
   SELECT DISTINCT DOC_ID_ALUMNO as vdoc_id
-  FROM SYS_FIELDS_542
-  WHERE DOC_ID_CURSO IN (421056,417301,410250,403518,404641,410241,429902);
+  FROM SYS_FIELDS_542 f
+  INNER JOIN SYS_DOCUMENTS d ON d.DOC_ID = f.DOC_ID
+  WHERE f.DOC_ID_CURSO IN (421056,417301,410250,403518,404641,410241,429902)
+    AND d.FLD_ID > 0;
 
 -- 2) vista de carpeta
 formula: "DOC_ID IN (select vdoc_id from CAMPANA_PEELVERANO)"
@@ -140,16 +167,22 @@ formula: "DOC_ID IN (select vdoc_id from CAMPANA_PEELVERANO)"
 ```
 formula: "{{raw}}
   SYS_DOCUMENTS.DOC_ID IN (
-    SELECT DOC_ID_ALUMNO FROM SYS_FIELDS_542
-    WHERE DOC_ID_CURSO IN (421056,417301,410250,403518,404641,410241,429902)
+    SELECT f.DOC_ID_ALUMNO
+    FROM SYS_FIELDS_542 f
+    INNER JOIN SYS_DOCUMENTS d ON d.DOC_ID = f.DOC_ID
+    WHERE f.DOC_ID_CURSO IN (421056,417301,410250,403518,404641,410241,429902)
+      AND d.FLD_ID > 0
   )
   AND SYS_DOCUMENTS.DOC_ID NOT IN (
-    SELECT DOC_ID_ALUMNO FROM SYS_FIELDS_<CAMPANA_PREV>
+    SELECT f.DOC_ID_ALUMNO
+    FROM SYS_FIELDS_<CAMPANA_PREV> f
+    INNER JOIN SYS_DOCUMENTS d ON d.DOC_ID = f.DOC_ID
+    WHERE d.FLD_ID > 0
   )
 {{/raw}}"
 ```
 
-Las exclusiones son más `AND ... NOT IN (...)` dentro del mismo raw.
+Las exclusiones son más `AND ... NOT IN (...)` dentro del mismo raw -- cada subquery con su JOIN propio.
 
 ## Checklist antes de guardar
 
@@ -157,6 +190,7 @@ Antes de ejecutar `nv.save()`:
 
 - [ ] Confirmaste que los campos usados dentro del raw existen (tabla y columna).
 - [ ] El `SYS_DOCUMENTS.DOC_ID` del WHERE principal está calificado.
+- [ ] **Cada `SYS_FIELDS_XXX` del raw joinea con `SYS_DOCUMENTS` por DOC_ID y filtra por `FLD_ID > 0` (o la carpeta canónica).** Sin esto, incluís borrados/papelera. Ver "Regla DURA" arriba.
 - [ ] Las subconsultas devuelven el `DOC_ID` del folder al que pertenecen (no un `vdoc_id`).
 - [ ] El user confirmó los filtros (si hay cualquier ambigüedad sobre qué incluye/excluye).
 - [ ] Nombre de la vista descriptivo (`CAMPANA_PEELVERANO`, no `TMP1`).
