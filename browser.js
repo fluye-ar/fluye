@@ -227,15 +227,30 @@ window.fluye = {
             }, options);
 
             for (file of opt.input.files) {
-                let att = opt.doc.attachmentsAdd(file.name);
-
-                let blb = await new Promise(resolve => {
+                let blb = await new Promise((resolve, reject) => {
                     let reader = new FileReader();
-                    reader.onloadend = async function (e) {
-                        resolve(new Blob([this.result], { type: file.type }));
+                    reader.onload = function () {
+                        resolve(new Blob([reader.result], { type: file.type }));
+                    };
+                    reader.onerror = function () {
+                        reject(reader.error || new Error('No se pudo leer el archivo'));
                     };
                     reader.readAsArrayBuffer(file);
                 });
+
+                // Backstop: no subir un blob que no coincide con el archivo. onloadend
+                // tambien dispara cuando la lectura falla, y new Blob([null]) da la cadena
+                // "null" (4 bytes) sin tirar error -> se subian adjuntos rotos como OK.
+                // Comparar tamanios no depende de que el browser reporte el error.
+                if (blb.size !== file.size) {
+                    throw new Error('Lectura incompleta de "' + file.name + '": ' +
+                        blb.size + ' de ' + file.size + ' bytes');
+                }
+
+                // El adjunto se agrega al doc recien con el blob validado: si la lectura
+                // fallaba y el throw salia con el att ya agregado, un save posterior
+                // persistia una fila sin bytes (SIZE=0, FILE null, sin marker).
+                let att = opt.doc.attachmentsAdd(file.name);
 
                 if (opt.storage == 's3' && att.fileStream2) {
                     let $prog = $(`
