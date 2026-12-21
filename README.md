@@ -17,6 +17,7 @@ SDKs y herramientas para **Doors** — el motor BPM con 25+ años en producción
 
 - **doorsClient** — Cliente JS para Doors. Mismo módulo en browser y Node.js. Session, Folder, Document, Form, Directory, db. → [`doorsClient.md`](doorsClient.md)
 - **browser.js** — Utilidades para apps web: loader Bootstrap/jQuery, upload, helpers. → [`browser.md`](browser.md)
+- **console.mjs** — Graba la consola del navegador en el localStorage, para el reporte que manda el usuario. Sirve también en React y app7-capacitor. → [`console.md`](console.md)
 - **client/** — Extensiones lazy (AI, instance). → [`client/`](client/README.md)
 
 ### LiveForms 7
@@ -115,6 +116,7 @@ await fdSession.logon('usuario', process.env.PASSWORD, 'instancia');
 |---|---|
 | [`doorsClient.mjs`](doorsClient.mjs) / [`doorsClient.md`](doorsClient.md) | SDK JS core |
 | [`browser.js`](browser.js) / [`browser.md`](browser.md) | Utilidades web |
+| [`console.mjs`](console.mjs) / [`console.md`](console.md) | Consola grabada del navegador |
 | [`client/`](client/README.md) | Extensiones lazy (AI, instance) |
 | [`vbx/`](vbx/) | Toolkit COM x64 — binarios, instalación, ProgIds |
 | [`brand/`](brand/) | Logos e isotipo Fluye |

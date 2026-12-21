@@ -31,6 +31,7 @@ Utilidades JavaScript para aplicaciones web con Fluye. Complementa a `doorsClien
 | `fluye.client` | Module | ⚠️ backward compat → `fluye.doorsClient` |
 | `fluye.urlParams` | URLSearchParams | Parámetros de URL (`?param=value`) |
 | `fluye.bs` | Object | Utilidades Bootstrap 5 |
+| `fluye.console` | Module | Consola grabada del navegador (`console.mjs`) |
 | `fluye.mods` | Object | Contenedor para módulos custom |
 
 ---
@@ -83,6 +84,34 @@ await fluye.load([
 | `bootstrap` | bootstrap@5.3.3 bundle.min.js |
 | `bootstrap-css` | bootstrap@5.3.3 css |
 | `bootstrap-icons` | bootstrap-icons@1.11.3 css |
+
+### `fluye.console`
+
+La consola grabada del navegador. Es [`console.mjs`](console.md), que `browser.js` importa
+apenas arranca: graba siempre, así cuando algo falla lo que ya ocurrió está guardado.
+
+```javascript
+fluye.console.read()      // lo grabado, en JSONL
+fluye.console.toText()    // lo mismo para leer a ojo
+fluye.console.stored()    // lo crudo del localStorage, por contexto
+fluye.console.clear()     // borrarlo
+```
+
+Arranca en `null` y queda puesto cuando resuelve el import (unos ms). Si una página lo usa en
+el primer tick, chequear antes.
+
+### `fluye.issueReport()`
+
+Abre el diálogo "Reportar un problema": el usuario escribe qué estaba haciendo, pega capturas
+si tiene, y eso se manda con la consola grabada a soporte. Es el botón del panel de usuario de
+Doors (`Home/Responsive.cshtml`).
+
+```javascript
+await fluye.issueReport();   // true si se mandó
+```
+
+El módulo ([`fluye-lib/client/issue-report.mjs`](../fluye-lib/client/issue-report.mjs)) se baja
+recién acá, no en cada page load. Requiere sesión Doors (`fluye.doorsSession`).
 
 ### `fluye.downloadFile(buffer, fileName)`
 
@@ -280,6 +309,7 @@ if (fluye.urlParams.get('_fresh') == '1') {
 ## Ver también
 
 - [doorsClient.md](doorsClient.md) - SDK JavaScript completo
+- [console.md](console.md) - La consola grabada (`fluye.console`), también para React y app7
 
 ---
 

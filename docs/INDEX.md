@@ -208,6 +208,7 @@ Mapa completo de documentación técnica del ecosistema Fluye/Cloudy.
 | `fluye/README.md` | SDK para browser |
 | `fluye/browser.md` | API browser |
 | `fluye/doorsClient.md` | Client SDK |
+| `fluye/console.md` | Consola grabada del navegador en el localStorage (`fluye.console`), para el reporte que manda el usuario. Sirve en React y app7-capacitor |
 | `fluye/docs/crash-reporting.md` | **Pattern**: errores del cliente → `node_console` (Neon). Auto-hook window.error + unhandledrejection vía `fdSession.sconsole` |
 
 ### fluye-web (Landing/Marketing)

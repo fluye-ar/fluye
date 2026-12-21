@@ -118,13 +118,14 @@ ApiKey: <base64>
 
 El apikey se genera desde el stack Doors clásico y encapsula `guid|login|instanceName`. Se descifra internamente (AES-128-CBC) y sigue el mismo flow que `doors-authtoken` para resolver la sesión.
 
+**La key no sale de un `logon`**: se genera una vez por usuario (pantalla de administración de usuarios, o `Node/apikey.mjs`), se muestra una sola vez y se guarda donde la vaya a consumir el script. Cómo generarla, qué reglas impone el server y por qué el COM no sirve: [`doors/docs/APIKEY.md`](../../../doors/docs/APIKEY.md).
+
 **Ejemplo (script Node con `doorsClient`):**
 ```javascript
 import { Session } from '/Users/jorge/Desarrollo/fluye/doorsClient.mjs';
 const fdSession = new Session();
 fdSession.serverUrl = 'https://ormay.cloudycrm.net/restful';
-await fdSession.logon('admin', process.env.PWD, 'ormay');
-// fdSession.apiKey ya seteado tras logon
+fdSession.apiKey = process.env.DOORS_APIKEY;   // la key ya generada; NO la setea el logon
 
 let res = await fetch('https://fluye.ar/api/v9/folders/documents?fldId=1234', {
     headers: { 'ApiKey': fdSession.apiKey }

@@ -124,6 +124,16 @@ fdSession.sconsole.disabled = true;   // corta envío al server (nativa sigue)
 
 Ir sumando por evidencia de necesidad, no por especulación.
 
+## No confundir con `fluye/console.mjs`
+
+| | Cuándo actúa | A dónde va | Sirve para |
+|---|---|---|---|
+| **`sconsole.wire()`** (esto) | cuando hay un crash | `node_console` (Neon), solo | enterarte sin que nadie te avise |
+| **`fluye/console.mjs`** | graba siempre, en el browser | `localStorage`, hasta que alguien lo pida | lo que ya pasó y no se repite |
+
+Son complementarios y conviven: el primero te avisa, el segundo te da el contexto cuando el
+usuario reporta. Ver [`fluye/console.md`](../console.md).
+
 ## Ver también
 
 - SDK: [`fluye/doorsClient.md`](../doorsClient.md) — sección "sconsole — consola server-side"

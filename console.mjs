@@ -18,9 +18,9 @@ app7-capacitor, que no cargan browser.js.
 Con importarlo alcanza: el override de console y los listeners de error quedan puestos
 solos. No hay nada que prender.
 
-A diferencia del envio en vivo (fluye.console.start en browser.js), que hay que
-prender ANTES de que el problema pase, esto graba siempre y no manda nada: cuando algo
-falla, lo que ya ocurrio esta guardado y se puede pedir.
+A diferencia del crash reporting (sconsole.wire), que manda solo los crashes en el
+momento, esto graba todo y no manda nada: cuando algo falla, lo que ya ocurrio esta
+guardado y se puede pedir. Ver fluye/console.md.
 
 Formato: JSONL, una entrada por linea, del mas viejo al mas nuevo.
 
@@ -220,9 +220,9 @@ function crear(opts) {
         install._done = true;
         o = o || {};
 
-        // Con { console: false } se instalan solo los listeners de error. Lo usa Doors,
-        // donde el override de console ya existe y ademas hace el envio en vivo: dos
-        // overrides encadenados se llaman entre si y duplican cada linea.
+        // Con { console: false } se instalan solo los listeners de error. Es para una app
+        // que ya tenga su propio override de console: dos overrides encadenados se llaman
+        // entre si y duplican cada linea.
         if (o.console !== false) ['log', 'warn', 'error'].forEach(function (m) {
             const nativa = console[m] ? console[m].bind(console) : function () { };
             console['_orig_' + m] = nativa;        // para desarmarlo en vivo sin recargar
@@ -258,9 +258,10 @@ function crear(opts) {
     }
 
     /**
-    Toma lo que se haya encolado antes de que este modulo cargara. browser.js instala un
-    override minimo sincrono y encola ahi: sin esto se perderian los primeros cientos de
-    ms, que es justo donde caen los errores de carga.
+    Toma lo que se haya encolado antes de que este modulo cargara. Para una app que ponga
+    un override minimo sincrono y encole ahi: entre que arranca la pagina y resuelve el
+    import() hay cientos de ms, que es justo donde caen los errores de carga. Doors hoy no
+    lo usa (browser.js importa el modulo y listo); queda para la app.
     */
     function drain(cola) {
         if (!cola || !cola.length) return;
