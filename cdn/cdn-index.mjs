@@ -149,6 +149,13 @@ async function main() {
             const ext = getExtension(path);
             const sha = createHash('sha1').update(content).digest('hex');
 
+            // assets es una virtual FTS5: no tiene PRIMARY KEY ni UNIQUE, asi que el
+            // INSERT OR REPLACE no deduplica y cada push agrega otra copia del archivo.
+            // Hay que borrar la fila de esa ruta a mano antes de insertarla.
+            await d1Query(
+                'DELETE FROM assets WHERE owner = ? AND repo = ? AND path = ?',
+                [REPO_OWNER, REPO_NAME, path]
+            );
             await d1Query(
                 'INSERT OR REPLACE INTO assets(owner, repo, path, extension, size, sha, content) VALUES (?, ?, ?, ?, ?, ?, ?)',
                 [REPO_OWNER, REPO_NAME, path, ext, String(stat.size), sha, content]
