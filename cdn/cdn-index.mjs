@@ -192,6 +192,23 @@ async function main() {
     await refreshAndPurge([...changed, ...deleted].filter(served));
 
     console.log(`Done: ${indexed} indexed, ${toDelete.length} deleted, ${errors} errors`);
+
+    // Latido en D1: el vigilante de Linux1 avisa por SNS si esto quedo en 'failed'.
+    // Una corrida con errores no se nota de otra forma -- el contenido viejo sigue
+    // sirviendo y nadie mira los mails de Actions fallidas.
+    try {
+        await d1Query(
+            `INSERT INTO index_runs (kind, repo, ts, status, detail) VALUES ('incremental', ?, ?, ?, ?)
+             ON CONFLICT(kind, repo) DO UPDATE SET ts = excluded.ts, status = excluded.status, detail = excluded.detail`,
+            [REPO_NAME, new Date().toISOString(), errors ? 'failed' : 'ok',
+             `indexed=${indexed} deleted=${toDelete.length} errors=${errors}`]
+        );
+    } catch (err) {
+        console.error(`No pude escribir el latido en index_runs: ${err.message}`);
+    }
+
+    // Exit distinto de cero si hubo errores: sin esto la Action termina en verde.
+    if (errors) process.exitCode = 1;
 }
 
 main().catch(err => {
